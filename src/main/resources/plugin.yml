@@ -2,8 +2,11 @@ name: ItemDupe
 version: '${project.version}'
 main: dev.itemdupe.ItemDupePlugin
 api-version: '1.21.11'
-description: Lets only the players listed in config.yml duplicate the item in their hand.
+description: Lets only the players listed in config.yml duplicate items.
 commands:
   dupe:
     description: Duplicate the item in your main hand.
     usage: /dupe [amount]
+  dupeall:
+    description: Duplicate your entire inventory.
+    usage: /dupeall
