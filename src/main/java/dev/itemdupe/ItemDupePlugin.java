@@ -10,6 +10,7 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.HashMap;
@@ -24,10 +25,12 @@ public final class ItemDupePlugin extends JavaPlugin implements TabExecutor {
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        PluginCommand cmd = getCommand("dupe");
-        if (cmd != null) {
-            cmd.setExecutor(this);
-            cmd.setTabCompleter(this);
+        for (String name : List.of("dupe", "dupeall")) {
+            PluginCommand cmd = getCommand(name);
+            if (cmd != null) {
+                cmd.setExecutor(this);
+                cmd.setTabCompleter(this);
+            }
         }
     }
 
@@ -47,10 +50,23 @@ public final class ItemDupePlugin extends JavaPlugin implements TabExecutor {
         to.sendMessage(Component.text(text, color));
     }
 
+    /** Returns remaining cooldown in ms, 0 if ready; records usage as a side effect when ready. */
+    private long checkAndStampCooldown(Player player) {
+        int cooldown = getConfig().getInt("cooldown-seconds", 0);
+        if (cooldown <= 0) return 0;
+        long now = System.currentTimeMillis();
+        long last = lastUse.getOrDefault(player.getUniqueId(), 0L);
+        long waitMs = last + cooldown * 1000L - now;
+        if (waitMs > 0) return waitMs;
+        lastUse.put(player.getUniqueId(), now);
+        return 0;
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        // Console-only reload after editing config.yml.
-        if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
+        String name = command.getName().toLowerCase();
+
+        if (name.equals("dupe") && args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             if (sender instanceof ConsoleCommandSender) {
                 reloadConfig();
                 msg(sender, "ItemDupe config reloaded.", NamedTextColor.GREEN);
@@ -61,10 +77,14 @@ public final class ItemDupePlugin extends JavaPlugin implements TabExecutor {
         }
 
         if (!(sender instanceof Player player) || !isAllowed(player)) {
-            msg(sender, "You don't have permission to use /dupe.", NamedTextColor.RED);
+            msg(sender, "You don't have permission to use /" + name + ".", NamedTextColor.RED);
             return true;
         }
 
+        return name.equals("dupeall") ? handleDupeAll(player) : handleDupe(player, args);
+    }
+
+    private boolean handleDupe(Player player, String[] args) {
         int max = Math.max(1, getConfig().getInt("max-amount", 5));
         int amount = 1;
         if (args.length > 0) {
@@ -86,16 +106,10 @@ public final class ItemDupePlugin extends JavaPlugin implements TabExecutor {
             return true;
         }
 
-        int cooldown = getConfig().getInt("cooldown-seconds", 0);
-        if (cooldown > 0) {
-            long now = System.currentTimeMillis();
-            long last = lastUse.getOrDefault(player.getUniqueId(), 0L);
-            long waitMs = last + cooldown * 1000L - now;
-            if (waitMs > 0) {
-                msg(player, "Wait " + ((waitMs + 999) / 1000) + "s before using /dupe again.", NamedTextColor.RED);
-                return true;
-            }
-            lastUse.put(player.getUniqueId(), now);
+        long wait = checkAndStampCooldown(player);
+        if (wait > 0) {
+            msg(player, "Wait " + ((wait + 999) / 1000) + "s before using /dupe again.", NamedTextColor.RED);
+            return true;
         }
 
         boolean dropped = false;
@@ -108,6 +122,44 @@ public final class ItemDupePlugin extends JavaPlugin implements TabExecutor {
         }
 
         msg(player, "Duplicated your item x" + amount + (dropped ? " (inventory full, extras dropped)." : "."),
+                NamedTextColor.GREEN);
+        return true;
+    }
+
+    private boolean handleDupeAll(Player player) {
+        long wait = checkAndStampCooldown(player);
+        if (wait > 0) {
+            msg(player, "Wait " + ((wait + 999) / 1000) + "s before using /dupeall again.", NamedTextColor.RED);
+            return true;
+        }
+
+        PlayerInventory inv = player.getInventory();
+        java.util.List<ItemStack> originals = new java.util.ArrayList<>();
+        for (ItemStack item : inv.getStorageContents()) {
+            if (item != null && item.getType() != Material.AIR) originals.add(item.clone());
+        }
+        for (ItemStack item : inv.getArmorContents()) {
+            if (item != null && item.getType() != Material.AIR) originals.add(item.clone());
+        }
+        ItemStack offhand = inv.getItemInOffHand();
+        if (offhand.getType() != Material.AIR) originals.add(offhand.clone());
+
+        if (originals.isEmpty()) {
+            msg(player, "Your inventory is empty, nothing to duplicate.", NamedTextColor.RED);
+            return true;
+        }
+
+        boolean dropped = false;
+        for (ItemStack item : originals) {
+            Map<Integer, ItemStack> leftover = inv.addItem(item);
+            for (ItemStack extra : leftover.values()) {
+                player.getWorld().dropItemNaturally(player.getLocation(), extra);
+                dropped = true;
+            }
+        }
+
+        msg(player, "Duplicated your entire inventory (" + originals.size() + " stacks)"
+                        + (dropped ? ", some extras dropped (inventory full)." : "."),
                 NamedTextColor.GREEN);
         return true;
     }
