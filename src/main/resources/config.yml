@@ -1,0 +1,15 @@
+# ONLY players listed here can use /dupe. Nobody else can, including ops.
+# There are no permissions and no in-game commands to edit this list;
+# it can only be changed by editing this file.
+#
+# Each entry can be a player's UUID (safest) or username.
+# After editing, run "dupe reload" from the server CONSOLE (or restart).
+allowed-players: []
+#  - Notch
+#  - 069a79f4-44e9-4726-a5be-fca90e38aaf5
+
+# Max number of extra copies of the held stack per /dupe use.
+max-amount: 5
+
+# Seconds between uses (0 = no cooldown).
+cooldown-seconds: 0
